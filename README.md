@@ -24,8 +24,8 @@ pictures and clean-up steps.
 | Colors drifting | The same character was colored differently on different pages | One colored face picture per character. A combined character sheet, more steps and panel-by-panel coloring were all worse |
 | Art being redrawn | The model repaints the whole page and changed what was drawn | Built `keep_art.py`: only the colors are taken and the original page is laid on top |
 | Soft dark edges | Black areas could leave soft edges in the colors | Colors are read from paper a little way inside the ink |
-| Objects leaking in | A report card in a face picture was painted onto a desk and a chair | Cropped the picture to the face only |
-| Text leaking in | Objects and scenery named in the prompt appeared in panels, such as moons in day scenes (likely cause, not proven) | Prompt kept to light and mood |
+| Objects leaking in | An object in a face picture was painted elsewhere on a page | Cropped the picture to the face only |
+| Text leaking in | Objects and scenery named in the prompt appeared in panels where they did not belong (likely cause, not proven) | Prompt kept to light and mood |
 | Colors spilling | Clothing colors written in the prompt ended up on other people | Removed clothing colors from the prompt |
 | Detailed descriptions backfiring | Describing characters and scenes gave redrawn panels and wrong colors | Colored with unnamed face pictures and no descriptions, which was much better |
 | Speech bubbles and lettering | These have to stay as printed | A bubble detector makes a mask for each page, which can be corrected in Paint |

@@ -206,7 +206,7 @@ def _iou(a, b):
 # ---------------------------------------------------------------- the pages
 
 def character_name(path):
-    """chef.png, chef 2.png and chef_3.png are all the chef."""
+    """alex.png, alex 2.png and alex_3.png are all alex."""
     return re.sub(r"[ _-]*\d+$", "", path.stem) or path.stem
 
 

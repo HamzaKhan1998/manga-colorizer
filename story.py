@@ -1,7 +1,7 @@
 """The one story description that applies to every page, and the character colors written in it.
 
 Write it in ordinary sentences. When a sentence names a character (a file name in the characters
-folder, such as "young man") and gives a color for their hair or clothes, the color lock uses it.
+folder, such as "teacher") and gives a color for their hair or clothes, the color lock uses it.
 """
 import re
 

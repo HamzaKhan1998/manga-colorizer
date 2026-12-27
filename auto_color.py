@@ -40,7 +40,7 @@ KLEIN_FILES = {"diffusion_models": "flux-2-klein-base-9b-fp8.safetensors",
                "vae": "flux2-vae.safetensors",
                "loras": "manga_colorization.safetensors"}
 
-PROMPT = ("masterpiece, best quality, official art, anime coloring, official colored manga, naruto (series), "
+PROMPT = ("masterpiece, best quality, official art, anime coloring, official colored manga, "
           "cel shading, vibrant colors, natural skin tones, clear blue sky, green foliage")
 NEGATIVE = ("nsfw, worst quality, low quality, text, letters, monochrome, greyscale, grey skin, neon, blurry")
 
