@@ -148,7 +148,8 @@ The color lock needs colored character close-ups and additional models. Run
 the following with the bundled Python from the project folder
 
 ```powershell
-& "$env:COMFYUI_PORTABLE\python_embeded\python.exe" get_lock_models.py
+$comfy = if ($env:COMFYUI_PORTABLE) { $env:COMFYUI_PORTABLE } else { 'C:\AI\ComfyUI_windows_portable' }
+& "$comfy\python_embeded\python.exe" get_lock_models.py
 ```
 
 This downloads about 1.4 GB of model weights, pinned segmentation source code
@@ -200,7 +201,8 @@ The regression tests use synthetic images and do not require a running ComfyUI
 server or model weights. From the project folder, run
 
 ```powershell
-& "$env:COMFYUI_PORTABLE\python_embeded\python.exe" -B -m unittest discover -s tests -v
+$comfy = if ($env:COMFYUI_PORTABLE) { $env:COMFYUI_PORTABLE } else { 'C:\AI\ComfyUI_windows_portable' }
+& "$comfy\python_embeded\python.exe" -B -m unittest discover -s tests -v
 ```
 
 ## Licensing
