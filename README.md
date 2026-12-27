@@ -1,155 +1,211 @@
 # Manga colorizer
 
-Colors a folder of black-and-white manga pages on your own PC with ComfyUI. No paid service is used.
-No manga pages, pictures or model files are included here.
-
-- [How it works](#how-it-works)
-- [Setup](#setup)
-- [Running it](#running-it)
-- [Reference pictures](#reference-pictures)
-- [Settings](#settings)
-- [What each file does](#what-each-file-does)
-- [Challenges we faced](#challenges-we-faced)
+Color a folder of black-and-white manga pages locally using ComfyUI. The default
+engine uses FLUX.2 klein **Base 9B FP8** and a reference-guided manga LoRA.
+No paid inference service is required. This repository contains no manga pages,
+reference pictures or model weights.
 
 ## How it works
 
-1. A detector marks speech bubbles and captions.
-2. FLUX.2 klein 9B colors the page, copying colors from your reference pictures.
-3. `keep_art.py` takes only the model's colors and lays your original page over them, so lines,
-   screentones and lettering stay as drawn.
+1. A local detector identifies speech bubbles and, optionally, lettering over art.
+2. FLUX generates colors using the page and optional reference pictures.
+3. With `keep_art = yes`, `keep_art.py` transfers the generated colors onto the
+   original page at its original dimensions. It retains the drawing structure
+   and screentones while adjusting grayscale intensities. Detected lettering
+   regions are copied from the original.
 
-Tested on Windows 11 with an RTX 5050 (8 GB) and 16 GB RAM: about 3.4 minutes a page with one face
-picture, 4.5 minutes with four.
+Earlier tests on Windows 11, an RTX 5050 8 GB and 16 GB RAM reported about
+3.4 minutes per page with one face reference and 4.5 minutes with four.
+These are historical measurements. Runtime depends on page size, reference count,
+memory offloading and hardware.
 
 ## Setup
 
-### 1. ComfyUI
+### 1. ComfyUI and Python
 
-Get the Windows portable version of [ComfyUI](https://github.com/comfyanonymous/ComfyUI) (a current
-version, with FLUX.2 support). This tool runs on the Python that comes with it.
+Install the Windows portable version of [ComfyUI](https://github.com/comfyanonymous/ComfyUI)
+with FLUX.2 support. The scripts use its bundled Python and expect the portable
+folder at `C:\AI\ComfyUI_windows_portable`. If it is elsewhere, set
+`COMFYUI_PORTABLE` to the portable folder before running the scripts. For example,
+in PowerShell
 
-It is expected at `C:\AI\ComfyUI_windows_portable`. If yours is elsewhere, change the path in **both**
-`run.bat` and `auto_color.py` (the `COMFY` line).
+```powershell
+$env:COMFYUI_PORTABLE = 'C:\AI\ComfyUI_windows_portable'
+```
 
-### 2. Models (about 19 GB)
+The folder must contain `python_embeded\python.exe` and `ComfyUI\`.
+The bundled Python needs PyTorch and torchvision from ComfyUI, plus NumPy,
+Pillow, SciPy, Transformers, safetensors and einops. Check the bundled environment
+and install missing requirements if needed, using its Python. In PowerShell
 
-Put each file in the matching folder under `ComfyUI\models`:
+```powershell
+& "$env:COMFYUI_PORTABLE\python_embeded\python.exe" -m pip install -r requirements.txt
+```
 
-| Folder | File | Size | Where to get it |
-|---|---|---|---|
-| `diffusion_models` | `flux-2-klein-base-9b-fp8.safetensors` | 9.6 GB | [black-forest-labs](https://huggingface.co/black-forest-labs/FLUX.2-klein-base-9b-fp8/tree/main) (sign in and accept the license first) |
-| `text_encoders` | `qwen_3_8b_fp8mixed.safetensors` | 8.7 GB | [Comfy-Org](https://huggingface.co/Comfy-Org/flux2-klein-9B/tree/main/split_files/text_encoders) |
-| `vae` | `flux2-vae.safetensors` | 336 MB | [Comfy-Org](https://huggingface.co/Comfy-Org/flux2-klein-9B/tree/main/split_files/vae) |
-| `loras` | `manga_colorization.safetensors` | 166 MB | [thedeoxen](https://huggingface.co/thedeoxen/FLUX.2-klein-9B-manga-colorization-by-reference-LORA/tree/main) |
+Set `COMFYUI_PORTABLE` first if using this command. Keep the PyTorch and
+torchvision builds compatible with your ComfyUI installation. The requirements
+file covers the additional Python packages, not the CUDA installation.
 
-The FLUX.2 klein model is under a **non-commercial license**.
+### 2. FLUX models
+
+Place these files under `ComfyUI\models`. Their combined download size is
+about 19 GB. Allow additional disk space for generated images and model offloading.
+
+| Folder | Filename | Approximate size | Source |
+|---|---|---:|---|
+| `diffusion_models` | `flux-2-klein-base-9b-fp8.safetensors` | 9.6 GB | [Black Forest Labs](https://huggingface.co/black-forest-labs/FLUX.2-klein-base-9b-fp8/tree/main) |
+| `text_encoders` | `qwen_3_8b_fp8mixed.safetensors` | 8.7 GB | [Comfy Org](https://huggingface.co/Comfy-Org/Flux-2-Klein-9B/tree/main/split_files/text_encoders) |
+| `vae` | `flux2-vae.safetensors` | 336 MB | [Comfy Org](https://huggingface.co/Comfy-Org/Flux-2-Klein-9B/tree/main/split_files/vae) |
+| `loras` | `manga_colorization.safetensors` | 166 MB | [Manga colorization LoRA](https://huggingface.co/thedeoxen/FLUX.2-klein-9B-manga-colorization-by-reference-LORA/tree/main) |
+
+Sign in to Hugging Face and accept the FLUX license to access the gated model.
+The [9B model has a non-commercial license](https://huggingface.co/black-forest-labs/FLUX.2-klein-base-9b-fp8).
+The LoRA's license does not override the base model's terms. Review each
+model's terms before use.
 
 ### 3. Speech bubble detector
 
-Make a folder named `detector` next to these scripts. From
-[ogkalu/comic-text-and-bubble-detector](https://huggingface.co/ogkalu/comic-text-and-bubble-detector/tree/main),
-put these three files in it: `config.json`, `model.safetensors`, `preprocessor_config.json`.
+Create `detector` beside the scripts. Download `config.json`,
+`model.safetensors` and `preprocessor_config.json` from
+[the detector model](https://huggingface.co/ogkalu/comic-text-and-bubble-detector/tree/main).
+The detector runs locally through PyTorch.
 
-### 4. Your folders
+### 4. Input folders
 
-Next to the scripts, make:
+Create `input` beside the scripts and put your JPG, JPEG, PNG or WebP pages
+inside. For reference-guided coloring, create `characters` with a colored
+face close-up per character and set `characters = characters` in `config.ini`.
+The `output` folder is created automatically.
 
-- `input` for your black-and-white pages (jpg, png or webp)
-- `characters` for colored face pictures, then set `characters = characters` in `config.ini`
+## Running
 
-The `output` folder is created for you.
+Open a terminal in the project folder.
 
-## Running it
-
-**Check the setup first.** This needs no ComfyUI and colors nothing. In a terminal opened in this
-folder:
-
-```
+```powershell
 .\run.bat --preview
 ```
 
-Look in `output\mask_preview`: the areas in red will be kept as printed.
+Preview requires the bundled Python, detector and its dependencies. The
+ComfyUI server need not be running. Red in `output\mask_preview` marks regions
+that will be kept from the original.
 
-**Color your pages.** Start ComfyUI, then double-click `run.bat`. Results go to `output`.
+Start ComfyUI, then run `.\run.bat` or double-click it. The server is expected
+at `http://127.0.0.1:8188`. Results go to `output`.
 
-- Pages already in `output` are skipped. To redo one, delete it, change `seed` and run again.
-- Speech bubble masks are in `output\masks`; white means "keep the original". You can correct them in
-  Paint and run again.
-- Use a different `output_folder` for each story.
+- Existing output pages are skipped. To recolor a page, remove its output and
+  change `seed` if desired.
+- Masks are saved in `output\masks`. White means keep the original. You can
+  edit these PNGs in Paint.
+- Existing masks are reused, including in preview. To replace them with fresh
+  detections, run `.\run.bat --preview --refresh-masks`. This overwrites
+  manual mask edits.
+- Use a separate `output_folder` for each story.
 
 ## Reference pictures
 
-The model copies colors from pictures, which works much better than describing them.
+One colored face per character worked well in our tests. Crop out unrelated
+objects because the model may transfer them into the page.
 
-- One colored face per character held colors better than one whole page.
-- Keep objects out of face pictures; they can get painted into pages.
-- Whole colored pages can go in a `reference_pages` folder (set it in `config.ini`). If one has the
-  same name as an input page, that page uses it together with the face pictures. Otherwise, when
-  `reference_pages` has pictures, they are used instead of the faces.
-- With neither, the first colored page becomes the reference for the rest.
+- Set `reference_pages` to a folder of colored pages. A matching filename stem
+  uses that page together with any character references.
+- If there is no matching page and the reference folder contains images, those
+  images are used instead of the character pictures.
+- Set `reference` to a single fallback picture when both folders are empty.
+- With no references, the first colored page is saved as
+  `output\reference\reference.png` and reused. Remove that saved reference
+  if you want to establish a new one.
 
 ## Settings
 
-All in `config.ini`, each with a comment. The main ones:
+Edit `config.ini` to set the input and output folders, engine, references and seed.
 
 | Setting | Meaning |
 |---|---|
-| `theme` | Short text about lighting and mood |
-| `story` | A text file describing the story, used instead of `theme` |
-| `characters`, `reference_pages`, `reference` | Where the colors come from |
-| `keep_art` | `yes` keeps your original drawing |
-| `keep_captions` | `yes` also protects lettering over artwork |
-| `seed` | Change it to get a different coloring |
-| `palette_file` | Optional JSON file whose text is added to the prompt |
+| `theme` | Short lighting and mood instruction |
+| `story` | Optional text file used in place of `theme` |
+| `keep_art` | Preserve the original drawing structure and dimensions |
+| `keep_captions` | Detect and protect lettering over artwork |
+| `seed` | Change to try a different coloring |
+| `palette_file` | Optional JSON file with a `flux_instruction` string |
+| `color_lock` | Optional postprocessing for character colors, off by default |
 
-A `palette_file` looks like this:
+Example palette file
 
 ```json
 {"flux_instruction": "Keep skin tones warm and even across all panels."}
 ```
 
-Settings that mattered: 20 steps, cfg 5, euler, page at about 1 megapixel.
+The FLUX path uses 20 steps, CFG 5, Euler and approximately one megapixel.
+The LoRA trigger is `mngclranm`. With color lock off, the full story text is
+sent to the model. Character descriptions can cause colors to spill between
+panels. Use a short `theme` if that happens. With color lock on, recognized
+character color sentences are used by the postprocessing pass and removed
+from the scene prompt.
 
-**Old SDXL mode** (`engine = sdxl`) is faster but changes colors from page to page. It also needs
-[Illustrious-XL-v1.0.safetensors](https://huggingface.co/OnomaAIResearch/Illustrious-XL-v1.0/tree/main)
-in `models\checkpoints`, and a lineart anime ControlNet for it, saved as
-`models\controlnet\Illustrious-xl__lineart_anime.safetensors` (no download link is recorded here).
+### Optional color lock
 
-## What each file does
+The color lock needs colored character close-ups and additional models. Run
+the following with the bundled Python from the project folder
+
+```powershell
+& "$env:COMFYUI_PORTABLE\python_embeded\python.exe" get_lock_models.py
+```
+
+This downloads about 1.4 GB of model weights, pinned segmentation source code
+and Python packages. Review the upstream licenses before use. Set
+`color_lock = yes` to run the pass after coloring. Results go into the
+`locked` subfolder with a report. The pass can introduce blotches, so compare
+it with the original colorized output before using it.
+
+### Legacy SDXL
+
+`engine = sdxl` uses 25 steps, CFG 6 and Euler ancestral at approximately
+1.67 megapixels. It can be faster but colors may drift between pages.
+Place [Illustrious-XL-v1.0.safetensors](https://huggingface.co/OnomaAIResearch/Illustrious-XL-v1.0/tree/main)
+in `models\checkpoints` and
+[Illustrious XL Lineart Anime](https://civitai.com/models/1020431?modelVersionId=1144231)
+in `models\controlnet\Illustrious-xl__lineart_anime.safetensors`.
+The [file listing](https://civarchive.com/models/1020431?modelVersionId=1144231)
+identifies the ControlNet by SHA-256
+`dd9f4356c575d548603c5581cf908e94f84c5170eae81eff74a405e278c46d0b`.
+Check compatibility with your checkpoint and ComfyUI version. Art preservation
+is applied at the original page dimensions when `keep_art = yes`.
+
+## Files
 
 | File | Purpose |
 |---|---|
-| `run.bat` | Starts a run |
+| `run.bat` | Starts the colorizer with ComfyUI's Python |
 | `config.ini` | Settings |
-| `auto_color.py` | Main program: masks bubbles and sends each page to ComfyUI |
-| `keep_art.py` | Lays the original page over the model's colors. Also runs alone: `--pages <originals> --colored <colored>` |
-| `story.py` | Reads the story text |
-| `palette_lock.py` | Reads the palette file |
-| `color_lock.py` | Optional color matching pass, off by default |
-| `get_lock_models.py` | Downloads about 1.4 GB for the color matching pass |
-| `lock_shim/` | Small helper code the color matching pass needs |
-| `find_faces.py` | **Unfinished and untested**: meant to find and crop faces automatically |
+| `requirements.txt` | Additional Python dependencies |
+| `auto_color.py` | Detection, ComfyUI workflows and batch processing |
+| `keep_art.py` | Transfers colors onto original art; also runs with `--pages` and `--colored` |
+| `story.py` | Reads story text and extracts recognized character colors |
+| `palette_lock.py` | Reads the optional prompt JSON |
+| `color_lock.py` | Optional character color matching |
+| `get_lock_models.py` | Downloads color-lock dependencies |
+| `lock_shim/` | Helpers for the segmentation code |
+| `find_faces.py` | Experimental face cropping and grouping, not integrated into the batch pipeline |
 
-## Challenges we faced
+## Findings and limitations
 
-No model was trained. Every improvement came from the choice of models, settings, reference pictures
-and clean-up steps.
+The project uses existing models. In earlier tests, SDXL and detailed text prompts
+produced inconsistent colors. Face references and short lighting prompts worked
+better. The optional color lock can leave blotches. Shades can still differ across
+panels, and solid black ink stays black. Automatic face cropping remains experimental.
 
-| Challenge | What happened | What we did |
-|---|---|---|
-| Weak first approach | SDXL with a lineart ControlNet gave poor results, and colors changed from page to page | Switched to FLUX.2 klein 9B with a manga colorization LoRA |
-| Colors drifting | The same character was colored differently on different pages | One colored face picture per character. A combined character sheet, more steps and panel-by-panel coloring were all worse |
-| Art being redrawn | The model repaints the whole page and changed what was drawn | Built `keep_art.py`: only the colors are taken and the original page is laid on top |
-| Soft dark edges | Black areas could leave soft edges in the colors | Colors are read from paper a little way inside the ink |
-| Objects leaking in | An object in a face picture was painted elsewhere on a page | Cropped the picture to the face only |
-| Text leaking in | Objects and scenery named in the prompt appeared in panels where they did not belong (likely cause, not proven) | Prompt kept to light and mood |
-| Colors spilling | Clothing colors written in the prompt ended up on other people | Removed clothing colors from the prompt |
-| Detailed descriptions backfiring | Describing characters and scenes gave redrawn panels and wrong colors | Colored with unnamed face pictures and no descriptions, which was much better |
-| Speech bubbles and lettering | These have to stay as printed | A bubble detector makes a mask for each page, which can be corrected in Paint |
-| Automatic color matching | Repainting hair and clothes to match left blotches on faces | Turned off (`color_lock = no`) |
+## Tests
 
-Still not solved:
+The regression tests use synthetic images and do not require a running ComfyUI
+server or model weights. From the project folder, run
 
-- Skin, clothing and eye shades differ between some panels.
-- Solid black areas stay black, so black-inked hair gets no color.
-- Finding and cropping faces automatically is not finished.
+```powershell
+& "$env:COMFYUI_PORTABLE\python_embeded\python.exe" -B -m unittest discover -s tests -v
+```
+
+## Licensing
+
+No repository-wide code license has been selected. Third-party models and
+downloaded code retain their respective licenses. The FLUX 9B model is subject
+to its non-commercial terms. Review the linked model cards and upstream
+licenses before distributing or using the pipeline.

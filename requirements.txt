@@ -1,0 +1,8 @@
+# Install into the Python environment used to run the colorizer.
+# Use ComfyUI's bundled PyTorch and torchvision builds.
+numpy>=1.26
+Pillow>=10
+scipy>=1.11
+transformers>=4.46,<6
+safetensors>=0.4
+einops>=0.8

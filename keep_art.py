@@ -2,10 +2,10 @@
 
     python keep_art.py --pages FOLDER --colored FOLDER [--output FOLDER]
 
-The colorizer repaints the whole page and can change what is drawn. Here every line, screentone,
-black area and letter comes from the original page. The colored picture only says which color
-goes where: its own thin lines are removed, and the original page is multiplied over it, the way
-a color layer is laid under line art. White stays colorable and black stays black.
+The original page supplies the drawing structure and screentones. The colored picture
+supplies the colors after its thin lines are reduced. Grayscale intensities are
+normalized before the original drawing is applied. Masked lettering is copied
+from the original. White stays colorable and black stays black.
 """
 import argparse
 import sys

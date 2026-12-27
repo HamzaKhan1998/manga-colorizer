@@ -18,7 +18,7 @@ Two colorizers (engine = in config.ini):
 Both follow the story file (story = in config.ini), or the "theme" line while that file is empty.
 With "color_lock = yes", color_lock.py then repaints each character the same on every page.
 """
-import argparse, configparser, functools, json, shutil, sys, time, urllib.request
+import argparse, configparser, functools, json, os, shutil, sys, time, urllib.request
 from pathlib import Path
 
 import numpy as np
@@ -29,7 +29,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # ComfyUI's Python doe
 import color_lock, story
 from keep_art import keep_art
 
-COMFY = Path(r"C:\AI\ComfyUI_windows_portable\ComfyUI")
+PORTABLE = Path(os.environ.get("COMFYUI_PORTABLE", r"C:\AI\ComfyUI_windows_portable"))
+COMFY = PORTABLE / "ComfyUI"
 SERVER = "http://127.0.0.1:8188"
 DETECTOR = Path(__file__).with_name("detector")
 CREAM = (253, 244, 232)  # warm paper color for the bubbles
@@ -265,6 +266,8 @@ def read_settings():
     args.add_argument("--output", type=Path, help="where the colored pages go")
     args.add_argument("--config", type=Path, default=Path(__file__).with_name("config.ini"))
     args.add_argument("--preview", action="store_true", help="only draw the detected bubbles")
+    args.add_argument("--refresh-masks", action="store_true",
+                      help="regenerate masks, replacing any manually edited masks")
     args.add_argument("--prompt", help="extra words, such as character colors")
     args.add_argument("--seed", type=int)
     args = args.parse_args()
@@ -309,6 +312,9 @@ def read_settings():
     args.characters = pictures("characters")
     args.reference_pages = pictures("reference_pages")
     args.color_lock = saved.get("color_lock", "no").strip().lower() in ("yes", "true", "1")
+    if story_file and not args.color_lock and args.prompt is None:
+        print("Note: the full story is sent to the colorizer; use a short theme if colors spill.",
+              file=sys.stderr)
     args.lock = color_lock.options(saved)
     args.story_text = args.theme
     if args.color_lock:  # the lock applies the characters' colors, the colorizer gets the rest
@@ -375,7 +381,7 @@ def main():
         print("%d/%d %s working%s..." % (number, len(pages), path.name, note), flush=True)
         page = Image.open(path).convert("RGB")
         saved = masks / (path.stem + ".png")
-        if not saved.exists():  # never overwrite a mask you have edited
+        if args.refresh_masks or not saved.exists():
             found = detect_bubbles(page, args.captions, rim=0 if args.engine == "flux" else 5)
             Image.fromarray((found * 255).astype(np.uint8)).save(saved)
         mask = np.asarray(Image.open(saved).convert("L").resize(page.size)) > 127
@@ -398,7 +404,12 @@ def main():
             rgba.save(COMFY / "input" / (name + "_masked.png"))
             page.save(COMFY / "input" / (name + "_lettering.png"))
             prompt = args.base_prompt + (", " + args.theme if args.theme else "")
-            shutil.copy(run(graph(name, target_size(*page.size), prompt, args.negative, args.seed)), target)
+            made = run(graph(name, target_size(*page.size), prompt, args.negative, args.seed))
+            if args.keep_art:
+                with Image.open(made) as colored_page:
+                    keep_art(page, colored_page, mask).save(target)
+            else:
+                shutil.copy(made, target)
         print("%d/%d %s done" % (number, len(pages), path.name), flush=True)
     print("saved to", out)
     if args.color_lock and not args.preview:
