@@ -13,6 +13,30 @@ No manga pages, pictures or model files are included here.
 Tested on an RTX 5050 (8 GB) with 16 GB RAM: about 3.4 minutes a page with one face picture,
 4.5 minutes with four.
 
+## Challenges we faced
+
+No model was trained. Every improvement came from the choice of models, settings, reference
+pictures and clean-up steps.
+
+| Challenge | What happened | What we did |
+|---|---|---|
+| Weak first approach | SDXL with a lineart ControlNet gave poor results, and colors changed from page to page | Switched to FLUX.2 klein 9B with a manga colorization LoRA |
+| Colors drifting | The same character was colored differently on different pages | One colored face picture per character. A combined character sheet, more steps and panel-by-panel coloring were all worse |
+| Art being redrawn | The model repaints the whole page and changed what was drawn | Built `keep_art.py`: only the colors are taken and the original page is laid on top |
+| Soft dark edges | Black areas could leave soft edges in the colors | Colors are read from paper a little way inside the ink |
+| Objects leaking in | A report card in a face picture was painted onto a desk and a chair | Cropped the picture to the face only |
+| Text leaking in | Objects and scenery named in the prompt appeared in panels, such as moons in day scenes (likely cause, not proven) | Prompt kept to light and mood |
+| Colors spilling | Clothing colors written in the prompt ended up on other people | Removed clothing colors from the prompt |
+| Detailed descriptions backfiring | Describing characters and scenes gave redrawn panels and wrong colors | Colored with unnamed face pictures and no descriptions, which was much better |
+| Speech bubbles and lettering | These have to stay as printed | A bubble detector makes a mask for each page, which can be corrected in Paint |
+| Automatic color matching | Repainting hair and clothes to match left blotches on faces | Turned off (`color_lock = no`) |
+
+Still not solved:
+
+- Skin, clothing and eye shades differ between some panels.
+- Solid black areas stay black, so black-inked hair gets no color.
+- Finding and cropping faces automatically is not finished.
+
 ## What you need
 
 - ComfyUI portable at `C:\AI\ComfyUI_windows_portable` (change `COMFY` in `auto_color.py` if yours
@@ -61,9 +85,3 @@ run again. Speech bubble masks are in `output\masks`; white means "keep the orig
 - Color lock (`color_lock = yes`, after `python get_lock_models.py`, about 1.4 GB) repaints hair and
   clothes to match. It left blotches on faces in testing.
 - `find_faces.py` is meant to find and crop faces automatically. It is **unfinished and untested**.
-
-## Known limits
-
-- Skin, clothing and eye shades can still differ between panels.
-- Solid black areas stay black.
-- Face pictures are prepared by hand.
