@@ -1,0 +1,17 @@
+# pages, pictures and private text stay on your PC
+input/
+output/
+characters*/
+reference*/
+story*.txt
+palette.json
+*.png
+*.jpg
+*.jpeg
+*.webp
+
+# downloaded models and libraries
+detector/
+lock_models/
+lock_libs/
+__pycache__/
