@@ -1,4 +1,4 @@
-# Manga colorizer
+﻿# Manga colorizer
 
 Color a folder of black-and-white manga pages locally using ComfyUI. The default
 engine uses FLUX.2 klein **Base 9B FP8** and a reference-guided manga LoRA.
@@ -190,10 +190,18 @@ is applied at the original page dimensions when `keep_art = yes`.
 
 ## Findings and limitations
 
-The project uses existing models. In earlier tests, SDXL and detailed text prompts
-produced inconsistent colors. Face references and short lighting prompts worked
-better. The optional color lock can leave blotches. Shades can still differ across
-panels, and solid black ink stays black. Automatic face cropping remains experimental.
+Real page tests show that character references help keep hair and outfit colors
+close, but the model still changes eye colors and misses details in small panels.
+Lighting can drift between scenes. Text prompts that specify clothing can spill
+those colors onto other people. Keep the global theme short and focused on mood
+and lighting. For page-by-page observations and known untested paths, see
+[TEST_NOTES.md](TEST_NOTES.md).
+
+`keep_art` restores the source drawing structure, lettering masks and screentones.
+It cannot correct a semantic mistake in the generated colors, such as painting
+clothed skin as bare skin. The optional color-lock pass has left blotches in an
+earlier test and remains off by default. Black ink stays black. Automatic face
+cropping is still experimental.
 
 ## Tests
 
@@ -211,3 +219,4 @@ No repository-wide code license has been selected. Third-party models and
 downloaded code retain their respective licenses. The FLUX 9B model is subject
 to its non-commercial terms. Review the linked model cards and upstream
 licenses before distributing or using the pipeline.
+
