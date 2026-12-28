@@ -70,3 +70,9 @@ there are no K–Q results to evaluate yet.
 - Compare the untouched output with manually assembled pages so the two are not
   mistaken for one automatic run.
 - Evaluate `keep_art` and color lock separately. They address different problems.
+
+## Implementation review follow-up
+
+The color-consistency branch adds page-specific lighting themes, preserves character references when no matching full-page reference exists, and runs color lock against raw model outputs so the original page art is restored only once. Color lock now verifies each raw image against its source page and ordinary colored output before reuse; stale or unverifiable raw images are skipped. A missing mask no longer crashes locked-output recomposition, though exact lettering protection is unavailable for that page. Non-finite FLUX `cfg` values are rejected.
+
+The repository tests mock generation and color-lock calls. They check pipeline wiring and prompt construction, not visual quality with a live ComfyUI model. A visual comparison on representative pages is still needed when generation is available.

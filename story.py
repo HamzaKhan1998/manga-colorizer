@@ -47,6 +47,52 @@ def read_story(path):
     return "\n".join(line for line in lines if not line.lstrip().startswith("#")).strip()
 
 
+def page_themes(path, names):
+    """Read a page themes file: {page name: theme} for each page it lists.
+
+    names are the page names (file names without extension) in the order they are colored.
+    Each line is "pages: theme". pages is a page name, a range such as 004-006, or several of those
+    separated by commas; a range covers every page from the first name to the second in coloring
+    order. The theme replaces the global theme for those pages. Lines starting with # are comments.
+    Raises ValueError, naming the line, for anything it cannot match.
+    """
+    order = {name.casefold(): index for index, name in enumerate(names)}
+    themes = {}
+    for number, line in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        pages, colon, theme = line.partition(":")  # page names cannot hold a colon, themes can
+        if not colon or not theme.strip():
+            raise ValueError("line %d: write it as 'pages: theme'" % number)
+        for part in pages.split(","):
+            for index in _pages_in(part.strip(), order, number):
+                if names[index] in themes:
+                    raise ValueError("line %d: page %s already has a theme" % (number, names[index]))
+                themes[names[index]] = theme.strip()
+    return themes
+
+
+def _pages_in(part, order, number):
+    """The positions of the pages that one page name or range covers."""
+    if part.casefold() in order:
+        return [order[part.casefold()]]
+    # a range: split at a dash where both sides are page names (names may hold dashes themselves)
+    found = set()
+    for cut, character in enumerate(part):
+        first, last = part[:cut].strip().casefold(), part[cut + 1:].strip().casefold()
+        if character in "-\u2013" and first in order and last in order:
+            found.add((order[first], order[last]))
+    if len(found) > 1:
+        raise ValueError("line %d: %s can be read as more than one range" % (number, part))
+    if not found:
+        raise ValueError("line %d: no page named %s" % (number, part or "(blank)"))
+    start, end = found.pop()
+    if start > end:
+        raise ValueError("line %d: %s runs backwards" % (number, part))
+    return range(start, end + 1)
+
+
 def sentences(text):
     return [s.strip() for s in re.split(r"(?<=[.!?;])\s+|\n+", text) if s.strip()]
 

@@ -16,9 +16,10 @@ Two colorizers (engine = in config.ini):
   flux  FLUX.2 klein 9B copies colors from one reference picture, so pages stay alike. Slow.
   sdxl  Illustrious + lineart ControlNet. Quick, but colors change from page to page.
 Both follow the story file (story = in config.ini), or the "theme" line while that file is empty.
+A page_themes file gives chosen pages their own theme, such as night lighting for one scene.
 With "color_lock = yes", color_lock.py then repaints each character the same on every page.
 """
-import argparse, configparser, functools, json, os, shutil, sys, time, urllib.request
+import argparse, configparser, functools, hashlib, json, math, os, shutil, sys, time, urllib.request
 from pathlib import Path
 
 import numpy as np
@@ -160,7 +161,7 @@ def klein_size(width, height):
     return (round(width * scale / 16) * 16, round(height * scale / 16) * 16)
 
 
-def klein_graph(name, page, references, prompt, seed):
+def klein_graph(name, page, references, prompt, seed, steps=20, cfg=5.0):
     """page and each of the references are (file name in ComfyUI input, size)."""
     def ref(node, slot=0):
         return [node, slot]
@@ -186,8 +187,8 @@ def klein_graph(name, page, references, prompt, seed):
         positive, negative = ref(tag + "_pos"), ref(tag + "_neg")
     nodes.update({
         "latent": ("EmptyFlux2LatentImage", dict(width=size[0], height=size[1], batch_size=1)),
-        "sigmas": ("Flux2Scheduler", dict(steps=20, width=size[0], height=size[1])),
-        "guider": ("CFGGuider", dict(model=ref("lora"), positive=positive, negative=negative, cfg=5.0)),
+        "sigmas": ("Flux2Scheduler", dict(steps=steps, width=size[0], height=size[1])),
+        "guider": ("CFGGuider", dict(model=ref("lora"), positive=positive, negative=negative, cfg=cfg)),
         "sampler": ("KSamplerSelect", dict(sampler_name="euler")),
         "noise": ("RandomNoise", dict(noise_seed=seed)),
         "sample": ("SamplerCustomAdvanced", dict(noise=ref("noise"), guider=ref("guider"), sampler=ref("sampler"),
@@ -204,20 +205,27 @@ def fit_area(width, height, area):
     return (max(round(width * scale / 16), 1) * 16, max(round(height * scale / 16), 1) * 16)
 
 
-def color_with_klein(args, name, page, mask, reference, page_key=None):
-    """Color one page, copying colors from the reference pictures, and keep the original lettering."""
+def color_with_klein(args, name, page, mask, reference, page_key=None, theme=None, raw_target=None):
+    """Color one page, copying colors from the reference pictures, and keep the original lettering.
+
+    theme replaces args.theme for this page. raw_target, if given, is where the model's own picture is
+    saved before the original art is put back.
+    """
+    theme = args.theme if theme is None else theme
     page.save(COMFY / "input" / (name + "_page.png"))
     # one small close-up per character; a whole colored page needs more room for its colors to carry
     matched = next((p for p in args.reference_pages
                     if page_key and p.stem.casefold() == page_key.casefold()), None)
+    face_area = args.character_size ** 2
     if matched:
         # A matching page provides the strongest layout and color reference.
         sources = [(matched, 768 * 768)]
-        sources += [(p, 384 * 384) for p in args.characters]
-    elif args.reference_pages:
-        sources = [(p, 768 * 768) for p in args.reference_pages]
+        sources += [(p, face_area) for p in args.characters]
+    elif args.characters:
+        # Without a matching page, the characters still need their own pictures.
+        sources = [(p, face_area) for p in args.characters]
     else:
-        sources = [(p, 384 * 384) for p in args.characters]
+        sources = [(p, 768 * 768) for p in args.reference_pages]
     if not sources and reference:
         sources = [(reference, 1024 * 1024)]
     colors = []
@@ -227,12 +235,15 @@ def color_with_klein(args, name, page, mask, reference, page_key=None):
         saved = "%s_reference%d.png" % (name, number)
         picture.resize(size, Image.LANCZOS).save(COMFY / "input" / saved)
         colors.append((saved, size))
-    prompt = "mngclranm" + (", " + args.theme if args.theme else "")
+    prompt = "mngclranm" + (", " + theme if theme else "")
     if args.palette:
         instruction = args.palette.get('flux_instruction', '').strip()
         if instruction:
             prompt += ', ' + instruction
-    made = run(klein_graph(name, (name + "_page.png", klein_size(*page.size)), colors, prompt, args.seed))
+    made = run(klein_graph(name, (name + "_page.png", klein_size(*page.size)), colors, prompt, args.seed,
+                           steps=args.steps, cfg=args.cfg))
+    if raw_target:
+        shutil.copy(made, raw_target)
     if args.keep_art:  # only the colors are taken: the drawing stays the page's own
         return keep_art(page, Image.open(made), mask)
     size = target_size(*page.size)
@@ -295,9 +306,30 @@ def read_settings():
         sys.exit("story file not found: %s" % story_file)
     theme = story.read_story(story_file) or saved.get("theme", "").strip() or saved.get("extra_prompt", "").strip()
     args.theme = theme if args.prompt is None else args.prompt
-    args.engine = saved.get("engine", "sdxl").strip().lower()
+    args.engine = saved.get("engine", "").strip().lower() or "flux"
     if args.engine not in ("flux", "sdxl"):
         sys.exit("engine must be flux or sdxl")
+    args.page_themes_file = Path(path_setting("page_themes")) if path_setting("page_themes") else None
+    if args.page_themes_file and not args.page_themes_file.is_file():
+        sys.exit("page_themes file not found: %s" % args.page_themes_file)
+
+    def number(key, default, kind, least):
+        text = saved.get(key, "").strip()
+        if not text:
+            return default
+        try:
+            value = kind(text)
+        except ValueError:
+            sys.exit("%s must be a number, not %r" % (key, text))
+        if not math.isfinite(value):
+            sys.exit("%s must be a finite number" % key)
+        if value < least:
+            sys.exit("%s must be at least %s" % (key, least))
+        return value
+
+    args.steps = number("steps", 20, int, 1)
+    args.cfg = number("cfg", 5.0, float, 1.0)
+    args.character_size = number("character_size", 384, int, 64)
     args.reference = Path(path_setting("reference")) if path_setting("reference") else None
     if args.reference and not args.reference.is_file():
         sys.exit("reference picture not found: %s" % args.reference)
@@ -334,6 +366,42 @@ def read_settings():
     return args
 
 
+def file_sha256(path):
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as source:
+        for block in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def save_raw_manifest(raw, source, colored):
+    """Record which source and normal output belong to a raw model picture."""
+    manifest = {
+        "version": 1,
+        "source": file_sha256(source),
+        "raw": file_sha256(raw),
+        "colored": file_sha256(colored),
+    }
+    raw.with_suffix(".json").write_text(json.dumps(manifest, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def raw_is_current(raw, source, colored):
+    """Reject raw generations that cannot be tied to the current source and output."""
+    if not raw.is_file() or not Path(colored).is_file():
+        return False
+    try:
+        manifest = json.loads(raw.with_suffix(".json").read_text(encoding="utf-8"))
+        expected = {
+            "version": 1,
+            "source": file_sha256(source),
+            "raw": file_sha256(raw),
+            "colored": file_sha256(colored),
+        }
+        return manifest == expected
+    except (OSError, ValueError, TypeError):
+        return False
+
+
 def main():
     args = read_settings()
     if args.color_lock and not args.preview:  # find out now, not after hours of coloring
@@ -368,6 +436,17 @@ def main():
               % (len(args.characters), len(args.reference_pages)), flush=True)
     # the flux engine copies colors from one picture for the whole story
     sheet = args.reference or base / "reference" / "reference.png"
+    # with keep_art, the model's own picture is kept too, so the color lock can work on it
+    raw = base / "raw"
+    if not args.preview and args.keep_art:
+        raw.mkdir(exist_ok=True)
+    themes = {}
+    if not args.preview and args.page_themes_file:
+        try:
+            themes = story.page_themes(args.page_themes_file, [p.stem for p in pages])
+        except ValueError as problem:
+            sys.exit("%s, %s" % (args.page_themes_file, problem))
+        print("%d pages have their own theme" % len(themes), flush=True)
 
     for number, path in enumerate(pages, 1):
         target = out / (path.stem + (".jpg" if args.preview else ".png"))
@@ -390,10 +469,15 @@ def main():
         if args.preview:
             red = Image.blend(page, Image.new("RGB", page.size, (255, 0, 0)), 0.55)
             Image.composite(red, page, alpha).save(target, quality=85)
-        elif args.engine == "flux":
+            print("%d/%d %s done" % (number, len(pages), path.name), flush=True)
+            continue
+        theme = themes.get(path.stem, args.theme)
+        raw_target = raw / (path.stem + ".png") if args.keep_art else None
+        if args.engine == "flux":
             name = "auto_%s_%s" % (args.folder.name, path.stem)
-            color_with_klein(args, name, page, mask, sheet if sheet.exists() else None,
-                            page_key=path.stem).save(target)
+            colored = color_with_klein(args, name, page, mask, sheet if sheet.exists() else None,
+                                       page_key=path.stem, theme=theme, raw_target=raw_target)
+            colored.save(target)
             if not sheet.exists():  # the first colored page sets the colors for the rest
                 sheet.parent.mkdir(exist_ok=True)
                 shutil.copy(target, sheet)
@@ -403,26 +487,52 @@ def main():
             rgba.putalpha(Image.fromarray(((~mask) * 255).astype(np.uint8)))
             rgba.save(COMFY / "input" / (name + "_masked.png"))
             page.save(COMFY / "input" / (name + "_lettering.png"))
-            prompt = args.base_prompt + (", " + args.theme if args.theme else "")
+            prompt = args.base_prompt + (", " + theme if theme else "")
             made = run(graph(name, target_size(*page.size), prompt, args.negative, args.seed))
             if args.keep_art:
+                shutil.copy(made, raw_target)
                 with Image.open(made) as colored_page:
                     keep_art(page, colored_page, mask).save(target)
             else:
                 shutil.copy(made, target)
+        if raw_target is not None:
+            save_raw_manifest(raw_target, path, target)
         print("%d/%d %s done" % (number, len(pages), path.name), flush=True)
     print("saved to", out)
     if args.color_lock and not args.preview:
         color_lock.free_comfy(SERVER)
-        color_lock.lock_folder(out, args.characters, masks, story_text=args.story_text,
-                               only={p.stem for p in pages}, **args.lock)
-        if args.keep_art:  # the lock repaints pages, so put the original drawing back on top
-            for path in pages:
-                locked = out / "locked" / (path.stem + ".png")
-                if locked.exists():
-                    mask = Image.open(masks / (path.stem + ".png")).convert("L")
-                    page = Image.open(path).convert("RGB")
-                    keep_art(page, Image.open(locked), np.asarray(mask.resize(page.size)) > 127).save(locked)
+        if not args.keep_art:
+            color_lock.lock_folder(out, args.characters, masks, story_text=args.story_text,
+                                   only={p.stem for p in pages}, **args.lock)
+            return
+        # The colored pages already carry the original drawing, so locking them and putting the drawing
+        # back again would darken every gray tone a second time. Lock the model's own pictures instead,
+        # then put the original drawing on them once, as the coloring did.
+        ready = [p for p in pages
+                 if raw_is_current(raw / (p.stem + ".png"), p, out / (p.stem + ".png"))]
+        waiting = [p.name for p in pages if p not in ready]
+        if waiting:
+            print("color lock: no verified raw picture for %s (missing or changed since coloring). "
+                  "Remove their colored pages and run again to lock them." % ", ".join(waiting), flush=True)
+        if not ready:
+            return
+        color_lock.lock_folder(raw, args.characters, masks, output=out / "locked", story_text=args.story_text,
+                               only={p.stem for p in ready}, **args.lock)
+        for path in ready:
+            locked = out / "locked" / (path.stem + ".png")
+            if locked.exists():
+                page = Image.open(path).convert("RGB")
+                mask_path = masks / (path.stem + ".png")
+                if mask_path.exists():
+                    mask = Image.open(mask_path).convert("L")
+                    bubbles = np.asarray(mask.resize(page.size)) > 127
+                else:
+                    bubbles = None
+                    print("color lock: mask missing for %s; lettering will not receive exact mask protection" %
+                          path.name, flush=True)
+                with Image.open(locked) as repainted:
+                    result = keep_art(page, repainted, bubbles)
+                result.save(locked)
 
 
 if __name__ == "__main__":

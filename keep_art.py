@@ -101,6 +101,8 @@ def main():
     for number, path in enumerate(found, 1):
         page = Image.open(pages[path.stem])
         mask = args.colored / "masks" / (path.stem + ".png")
+        if not mask.exists():  # the colorizer's raw folder sits beside its masks folder
+            mask = args.colored.parent / "masks" / (path.stem + ".png")
         bubbles = None
         if mask.exists():
             bubbles = np.asarray(Image.open(mask).convert("L").resize(page.size)) > 127

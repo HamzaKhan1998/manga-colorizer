@@ -73,8 +73,8 @@ The detector runs locally through PyTorch.
 ### 4. Input folders
 
 Create `input` beside the scripts and put your JPG, JPEG, PNG or WebP pages
-inside. For reference-guided coloring, create `characters` with a colored
-face close-up per character and set `characters = characters` in `config.ini`.
+inside. For reference-guided coloring, create `characters` with one colored
+picture per character and set `characters = characters` in `config.ini`.
 The `output` folder is created automatically.
 
 ## Running
@@ -96,6 +96,9 @@ at `http://127.0.0.1:8188`. Results go to `output`.
   change `seed` if desired.
 - Masks are saved in `output\masks`. White means keep the original. You can
   edit these PNGs in Paint.
+- With `keep_art = yes`, the model's own picture of each page is also saved in
+  `output\raw`. `keep_art.py --pages input --colored output\raw` can redo the
+  art transfer from it without generating again.
 - Existing masks are reused, including in preview. To replace them with fresh
   detections, run `.\run.bat --preview --refresh-masks`. This overwrites
   manual mask edits.
@@ -104,12 +107,17 @@ at `http://127.0.0.1:8188`. Results go to `output`.
 ## Reference pictures
 
 One colored face per character worked well in our tests. Crop out unrelated
-objects because the model may transfer them into the page.
+objects because the model may transfer them into the page. A face close-up
+shows little of the outfit, so the model has no reference for outfit colors. If
+those drift, try a picture per character that also shows the outfit worn in the
+story. The model receives each picture as a separate image with no label saying
+who it is. It matches pictures to the people on the page from their appearance
+alone.
 
 - Set `reference_pages` to a folder of colored pages. A matching filename stem
-  uses that page together with any character references.
-- If there is no matching page and the reference folder contains images, those
-  images are used instead of the character pictures.
+  uses that page together with any character pictures.
+- A page with no matching colored page uses the character pictures. Only when
+  there are no character pictures does it get every image in the reference folder.
 - Set `reference` to a single fallback picture when both folders are empty.
 - With no references, the first colored page is saved as
   `output\reference\reference.png` and reused. Remove that saved reference
@@ -123,11 +131,15 @@ Edit `config.ini` to set the input and output folders, engine, references and se
 |---|---|
 | `theme` | Short lighting and mood instruction |
 | `story` | Optional text file used in place of `theme` |
+| `page_themes` | Optional text file giving some pages their own theme |
 | `keep_art` | Preserve the original drawing structure and dimensions |
 | `keep_captions` | Detect and protect lettering over artwork |
 | `seed` | Change to try a different coloring |
 | `palette_file` | Optional JSON file with a `flux_instruction` string |
 | `color_lock` | Optional postprocessing for character colors, off by default |
+| `steps` | FLUX sampling steps, 20 by default |
+| `cfg` | FLUX guidance strength, 5 by default |
+| `character_size` | Side in pixels of each character picture given to FLUX, 384 by default |
 
 Example palette file
 
@@ -135,7 +147,38 @@ Example palette file
 {"flux_instruction": "Keep skin tones warm and even across all panels."}
 ```
 
-The FLUX path uses 20 steps, CFG 5, Euler and approximately one megapixel.
+### Page themes
+
+`theme` goes to every page, so a scene with different lighting, such as night,
+still receives the daytime theme. A page themes file replaces the theme for the
+pages it lists. Write one line per scene, the pages, a colon and the theme
+
+```text
+# pages: theme
+004-006: night, dim street lights, cool blue shadows
+007, 009: dusk, orange sky
+K-Q: rainy afternoon, gray daylight
+```
+
+Pages are file names without the extension. A range covers every page from the
+first name to the second in the order the pages are colored, the order shown as
+1/N, 2/N and so on. A line without a colon or theme, a name that matches no
+page, a page listed twice or a range that runs backwards stops the run before
+coloring starts. Keep page themes to
+lighting and mood. They are sent to the model unchanged, including with color
+lock on.
+
+### FLUX settings
+
+The FLUX path uses Euler at approximately one megapixel, with 20 steps and
+CFG 5 unless `steps` and `cfg` say otherwise. These are the values in the
+LoRA's example workflow. The base model's general guidance is about 50 steps
+and guidance 4, so both are worth comparing on a few pages. Time per page grows
+with the number of steps. Character pictures are given to the model at 384
+pixels a side unless `character_size` says otherwise. The LoRA's example
+workflow gives its single reference at about one megapixel, which for a square
+picture is `character_size = 1024`. Larger pictures take longer.
+
 The LoRA trigger is `mngclranm`. With color lock off, the full story text is
 sent to the model. Character descriptions can cause colors to spill between
 panels. Use a short `theme` if that happens. With color lock on, recognized
@@ -157,6 +200,20 @@ and Python packages. Review the upstream licenses before use. Set
 `color_lock = yes` to run the pass after coloring. Results go into the
 `locked` subfolder with a report. The pass can introduce blotches, so compare
 it with the original colorized output before using it.
+
+With `keep_art = yes`, the pass repaints the model's own pictures in
+`output\raw`, then puts the original drawing on them once, as coloring does.
+Earlier versions repainted the finished pages and then applied the drawing a
+second time. That darkened every gray tone again: a tone at 80% brightness came
+out at 64%. Pages colored by those versions have no `raw` picture, so the run
+names them and leaves them unlocked. Remove their colored pages and run again to
+lock them.
+
+Each raw picture also has a JSON record tying it to the source page and normal
+colored output. Color lock reuses a raw picture only while all three still match
+that record. If the record is missing or stale, remove that page's colored output
+and run it again. If a mask is missing, color lock can still restore the original
+art, but it cannot protect lettering with that mask.
 
 ### Legacy SDXL
 
